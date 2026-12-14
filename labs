@@ -718,12 +718,8 @@ class MathematicalModelingApp:
         # Верхняя панель помогает сразу понять, что это единое приложение для 9 работ.
         header = ttk.Frame(self.root, style="Header.TFrame", padding=(22, 16, 22, 12))
         header.pack(fill=tk.X)
-        ttk.Label(header, text="MM / LABS", style="Brand.TLabel").pack(side=tk.LEFT, padx=(0, 14))
-        heading = ttk.Frame(header, style="Header.TFrame")
-        heading.pack(side=tk.LEFT, fill=tk.X, expand=True)
-        ttk.Label(heading, text="Математическое моделирование", style="HeaderTitle.TLabel").pack(anchor=tk.W)
-        ttk.Label(heading, text="Лабораторный комплекс · статистика · регрессия", style="HeaderSub.TLabel").pack(anchor=tk.W, pady=(2, 0))
-        ttk.Label(header, text="ENGINEERING MODE", style="HeaderSub.TLabel").pack(side=tk.RIGHT, anchor=tk.CENTER)
+        # В шапке оставляю только название программы — без декоративных режимов и брендинга.
+        ttk.Label(header, text="Математическое моделирование", style="HeaderTitle.TLabel").pack(anchor=tk.W)
 
         workspace = ttk.Frame(self.root, style="App.TFrame")
         workspace.pack(fill=tk.BOTH, expand=True)
@@ -761,16 +757,6 @@ class MathematicalModelingApp:
                 button.pack(fill=tk.X, pady=2)
                 self.nav_buttons.append(button)
 
-        sidebar_note = ttk.Frame(sidebar, style="Sidebar.TFrame")
-        sidebar_note.pack(side=tk.BOTTOM, fill=tk.X, pady=(14, 0))
-        ttk.Separator(sidebar_note, orient=tk.HORIZONTAL).pack(fill=tk.X, pady=(0, 10))
-        ttk.Label(sidebar_note, text="РАБОЧИЙ ПРОЦЕСС", style="Group.TLabel").pack(anchor=tk.W, padx=8)
-        ttk.Label(
-            sidebar_note,
-            text="Данные ЛР 1–4\nпередаются между этапами.\n\nЛР 7–9 используют\nпостроенные модели.",
-            style="HeaderSub.TLabel", justify=tk.LEFT,
-        ).pack(anchor=tk.W, padx=8, pady=(6, 0))
-
         content = ttk.Frame(workspace, style="Content.TFrame")
         content.pack(side=tk.LEFT, fill=tk.BOTH, expand=True, padx=(0, 16), pady=(4, 12))
         self.page_heading = ttk.Label(content, text="", style="PageTitle.TLabel")
@@ -791,7 +777,6 @@ class MathematicalModelingApp:
         footer.pack(fill=tk.X, side=tk.BOTTOM)
         self.status_label = ttk.Label(footer, text="Готово к расчётам  ·  Выберите лабораторную в навигации слева", style="Status.TLabel")
         self.status_label.pack(side=tk.LEFT)
-        ttk.Label(footer, text="MATHEMATICAL MODELING / 9 MODULES", style="Status.TLabel").pack(side=tk.RIGHT)
 
         self._show_page(0)
 
@@ -974,12 +959,67 @@ class MathematicalModelingApp:
     def _build_lab9(self, parent) -> None:
         top = ttk.Frame(parent, padding=10)
         top.pack(fill=tk.X)
-        ttk.Button(top, text="Оценить адекватность (линейная и нелинейная модели)", command=self.calculate_lab9).pack(side=tk.LEFT, padx=5)
+        ttk.Button(top, text="Оценить адекватность моделей", command=self.calculate_lab9).pack(side=tk.LEFT, padx=5)
         ttk.Label(top, text="Уровень значимости α:").pack(side=tk.LEFT, padx=(20, 5))
         self.adequacy_alpha = tk.StringVar(value="0.05")
         ttk.Combobox(top, textvariable=self.adequacy_alpha, values=["0.05", "0.01"], width=6, state="readonly").pack(side=tk.LEFT)
-        self.lab9_result = ttk.Label(parent, text="", justify=tk.LEFT, font=("Consolas", 11), style="TLabel")
-        self.lab9_result.pack(anchor=tk.W, padx=10, pady=10)
+
+        # В ЛР9 вывожу результаты обеих моделей, рассчитанных на этапах ЛР7 и ЛР8.
+        models = ttk.Frame(parent)
+        models.pack(fill=tk.BOTH, expand=True, padx=10, pady=(0, 8))
+        linear_panel = ttk.LabelFrame(models, text="ЛР7 — Линейная регрессия", padding=8)
+        linear_panel.pack(side=tk.LEFT, fill=tk.BOTH, expand=True, padx=(0, 5))
+        nonlinear_panel = ttk.LabelFrame(models, text="ЛР8 — Нелинейная регрессия", padding=8)
+        nonlinear_panel.pack(side=tk.LEFT, fill=tk.BOTH, expand=True, padx=(5, 0))
+
+        self.lab9_linear_summary = ttk.Label(linear_panel, text="Модель ещё не рассчитана.", justify=tk.LEFT)
+        self.lab9_linear_summary.pack(anchor=tk.W, fill=tk.X, pady=(0, 6))
+        self.lab9_linear_tree = self._make_tree(
+            linear_panel, ("number", "factors", "actual", "predicted"),
+            ("№", "X", "Y", "Yₚ"), (35, 130, 75, 75), height=6,
+        )
+        self.lab9_linear_tree.pack(fill=tk.BOTH, expand=True)
+
+        self.lab9_nonlinear_summary = ttk.Label(nonlinear_panel, text="Модель ещё не рассчитана.", justify=tk.LEFT)
+        self.lab9_nonlinear_summary.pack(anchor=tk.W, fill=tk.X, pady=(0, 6))
+        self.lab9_nonlinear_tree = self._make_tree(
+            nonlinear_panel, ("number", "factors", "actual", "predicted"),
+            ("№", "X", "Y", "Yₚ"), (35, 130, 75, 75), height=6,
+        )
+        self.lab9_nonlinear_tree.pack(fill=tk.BOTH, expand=True)
+
+        ttk.Label(parent, text="Проверка адекватности", style="Section.TLabel").pack(anchor=tk.W, padx=10, pady=(4, 2))
+        self.lab9_result = ttk.Label(parent, text="", justify=tk.LEFT, font=("Consolas", 10), style="TLabel")
+        self.lab9_result.pack(anchor=tk.W, fill=tk.X, padx=10, pady=(0, 10))
+
+    def _populate_lab9_model(self, fit: RegressionFit | None, summary_label: ttk.Label, tree: ttk.Treeview) -> None:
+        """Показываю в ЛР9 уравнение и расчётные значения модели из ЛР7 или ЛР8."""
+        self._clear_tree(tree)
+        if fit is None:
+            summary_label.configure(text="Модель ещё не рассчитана.")
+            return
+
+        factor_count = len(fit.original_x[0])
+        terms = [f"{fit.coefficients[0]:.4f}"]
+        for index in range(factor_count):
+            if fit.transformed and index == factor_count - 1:
+                terms.append(f"{fit.coefficients[index + 1]:+.4f}·({fit.transformed} от x{index + 1})")
+            else:
+                terms.append(f"{fit.coefficients[index + 1]:+.4f}·x{index + 1}")
+        equation = "Y = " + " ".join(terms)
+        summary_label.configure(
+            text=f"{equation}\nЧисло наблюдений: {len(fit.y)}    Σ(Y − Yₚ)² = {fit.residual_sum:.4f}"
+        )
+        for index, (factors, actual, predicted) in enumerate(
+            zip(fit.original_x, fit.y, fit.predicted), start=1
+        ):
+            factor_text = ", ".join(f"{value:.3f}" for value in factors)
+            tree.insert("", tk.END, values=(index, factor_text, f"{actual:.4f}", f"{predicted:.4f}"))
+
+    def _refresh_lab9_models(self) -> None:
+        """Обновляю сводку ЛР9 после пересчёта любой из регрессионных моделей."""
+        self._populate_lab9_model(self.linear_fit, self.lab9_linear_summary, self.lab9_linear_tree)
+        self._populate_lab9_model(self.nonlinear_fit, self.lab9_nonlinear_summary, self.lab9_nonlinear_tree)
 
     # ------------------------------------------------------------------ ЛР №1
     def calculate_lab1(self) -> None:
@@ -1308,6 +1348,7 @@ class MathematicalModelingApp:
 
         self.linear_fit = fit
         self._render_regression(fit, self.lab7_tree, self.lab7_result, self.ax7, self.canvas7, "Линейная регрессия")
+        self._refresh_lab9_models()
         # После новой линейной модели старая оценка адекватности нелинейной
         # модели остаётся самостоятельным результатом, если она была рассчитана.
 
@@ -1331,6 +1372,7 @@ class MathematicalModelingApp:
 
         self.nonlinear_fit = fit
         self._render_regression(fit, self.lab8_tree, self.lab8_result, self.ax8, self.canvas8, "Нелинейная регрессия")
+        self._refresh_lab9_models()
 
     def _render_regression(
         self,
@@ -1394,6 +1436,7 @@ class MathematicalModelingApp:
         if self.linear_fit is None and self.nonlinear_fit is None:
             messagebox.showwarning("Нет моделей", "Сначала рассчитайте модель на вкладке ЛР №7 или №8.", parent=self.root)
             return
+        self._refresh_lab9_models()
         alpha = float(self.adequacy_alpha.get())
 
         def evaluate(name: str, fit: RegressionFit) -> str:
