@@ -1259,7 +1259,7 @@ class MathematicalModelingApp:
             if not (len(x_values) == len(y_values) == len(z_values)):
                 raise InputDataError("Длины выборок X, Y и Z должны совпадать.")
             # Считаю корреляции отдельно для каждой пары переменных.
-        coefficients = {
+            coefficients = {
                 "r(X, Y)": pearson_correlation(x_values, y_values),
                 "r(X, Z)": pearson_correlation(x_values, z_values),
                 "r(Y, Z)": pearson_correlation(y_values, z_values),
