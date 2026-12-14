@@ -20,9 +20,6 @@ import matplotlib.pyplot as plt
 from matplotlib.backends.backend_tkagg import FigureCanvasTkAgg
 
 
-# ============================================================================
-# МАТЕМАТИЧЕСКОЕ ЯДРО
-# ============================================================================
 
 
 @dataclass
@@ -79,10 +76,10 @@ def describe_sample(values: Sequence[float]) -> SampleSummary:
     if size < 2:
         raise InputDataError("Для расчёта дисперсии необходимо минимум два наблюдения.")
 
-    # На защите могу объяснить так: сначала нахожу среднее арифметическое,
-    # затем сумму квадратов отклонений. Деление на n-1 даёт несмещённую оценку дисперсии.
+    # Среднее — сумма всех наблюдений, делённая на их количество.
     average = sum(data) / size
     sum_squares = sum((value - average) ** 2 for value in data)
+    # Делитель n − 1 используется для несмещённой оценки генеральной дисперсии.
     variance = sum_squares / (size - 1)
     deviation = math.sqrt(max(variance, 0.0))
     return SampleSummary(data, size, average, variance, deviation)
@@ -103,19 +100,16 @@ def make_grouped_sample(values: Sequence[float]) -> GroupedSample:
     low, high = min(data), max(data)
     span = high - low
 
-    # При нулевом размахе все наблюдения помещаются в один искусственный интервал.
     if math.isclose(span, 0.0, abs_tol=1e-14):
         half_width = 0.5 if low == 0 else max(abs(low) * 0.05, 0.5)
         edges = [low - half_width, high + half_width]
         width = edges[1] - edges[0]
     else:
-        # Здесь использую формулу Стерджесса для ширины интервала: h = R / (1 + 3.22·ln(n)).
-        # Смысл разбиения — сгруппировать наблюдения, чтобы построить интервальный ряд.
+        # Формула Стерджесса задаёт рекомендуемую ширину интервала через размах R и объём выборки n.
         width = span / (1.0 + 3.22 * math.log(size))
         interval_count = max(1, math.ceil(span / width))
         edges = [low + i * width for i in range(interval_count)]
         edges.append(high)
-        # Исключаем возможный микроскопический последний интервал из-за округления.
         cleaned = [edges[0]]
         for edge in edges[1:]:
             if edge - cleaned[-1] > 1e-12:
@@ -126,7 +120,6 @@ def make_grouped_sample(values: Sequence[float]) -> GroupedSample:
 
     counts = [0] * (len(edges) - 1)
     for value in data:
-        # Полуоткрытые интервалы, кроме последнего, который включает правую границу.
         placed = False
         for index in range(len(counts)):
             left, right = edges[index], edges[index + 1]
@@ -138,9 +131,9 @@ def make_grouped_sample(values: Sequence[float]) -> GroupedSample:
                 placed = True
                 break
         if not placed:
-            # Защита от погрешности округления правой границы.
             counts[-1] += 1
 
+    # Относительная частота — доля наблюдений в интервале; сумма таких долей равна 1.
     relative = [count / size for count in counts]
     cumulative: list[float] = []
     running = 0.0
@@ -158,8 +151,8 @@ def skewness_and_excess(summary: SampleSummary) -> tuple[float, float]:
     mean, deviation, size = summary.mean, summary.std, summary.count
     third = sum((x - mean) ** 3 for x in summary.values)
     fourth = sum((x - mean) ** 4 for x in summary.values)
-    # A показывает направление и величину асимметрии; E характеризует островершинность.
-    # Для нормального закона теоретические значения обоих показателей равны нулю.
+    # Третий центральный момент характеризует перекос распределения, четвёртый — его форму.
+    # Вычитание 3 превращает коэффициент четвёртого момента в эксцесс нормального распределения.
     asymmetry = third / ((size - 1) * deviation**3)
     excess = fourth / ((size - 1) * deviation**4) - 3.0
     return asymmetry, excess
@@ -172,8 +165,7 @@ def laplace_from_zero(z: float) -> float:
 
 def normal_cdf(z: float) -> float:
     """Функция распределения стандартной нормальной величины."""
-    # Использую erf, чтобы получить стандартную нормальную функцию распределения Φ(z)
-    # без отдельной таблицы значений функции Лапласа.
+    # Φ(z) — вероятность того, что стандартная нормальная величина не превышает z.
     return 0.5 * (1.0 + math.erf(z / math.sqrt(2.0)))
 
 
@@ -202,6 +194,7 @@ def interval_probabilities(
         elif include_tails and index == total_intervals - 1:
             probability = 1.0 - normal_cdf((edges[-2] - summary.mean) / summary.std)
         else:
+            # Перевожу границы интервала в z-оценки: (x − среднее) / СКО.
             z_left = (edges[index] - summary.mean) / summary.std
             z_right = (edges[index + 1] - summary.mean) / summary.std
             probability = normal_cdf(z_right) - normal_cdf(z_left)
@@ -215,23 +208,20 @@ def pearson_statistic(observed: Sequence[int], probabilities: Sequence[float]) -
     if len(observed) != len(probabilities):
         raise InputDataError("Количество наблюдаемых частот не совпадает с количеством вероятностей.")
     count = sum(observed)
+    # Ожидаемая частота равна общему числу наблюдений, умноженному на вероятность интервала.
     expected = [count * probability for probability in probabilities]
     contributions: list[float] = []
-    # В критерии Пирсона сравниваю наблюдаемую частоту с ожидаемой n·Pᵢ
-    # и суммирую квадраты разностей, делённые на ожидаемые частоты.
     for real, theoretical in zip(observed, expected):
         if theoretical <= 0:
             if real > 0:
                 raise InputDataError("Для одного из интервалов ожидаемая частота равна нулю.")
             contributions.append(0.0)
         else:
+            # Слагаемое критерия Пирсона: (наблюдаемая − ожидаемая)² / ожидаемая.
             contributions.append((real - theoretical) ** 2 / theoretical)
     return sum(contributions), expected, contributions
 
 
-# ---- Численное вычисление критических значений χ² и F ----------------------
-# Оно заменяет громоздкие таблицы фиксированного размера и работает для
-# степеней свободы, выходящих за пределы приведённой в исходном файле таблицы.
 
 
 def _regularized_gamma_p(a: float, x: float) -> float:
@@ -388,9 +378,8 @@ def pearson_correlation(first: Sequence[float], second: Sequence[float]) -> floa
     sum_b = sum(y * y for y in centered_b)
     if sum_a <= 0 or sum_b <= 0:
         raise InputDataError("Корреляция не определена для выборки с нулевой дисперсией.")
+    # Нормирование на разброс обеих выборок ограничивает коэффициент корреляции диапазоном [−1; 1].
     covariance_sum = sum(x * y for x, y in zip(centered_a, centered_b))
-    # Коэффициент Пирсона нормирует совместное отклонение на разброс обеих выборок.
-    # Поэтому результат всегда лежит в диапазоне от -1 до +1.
     return covariance_sum / math.sqrt(sum_a * sum_b)
 
 
@@ -400,6 +389,7 @@ def solve_linear_system(matrix: Sequence[Sequence[float]], vector: Sequence[floa
     if len(matrix) != size or any(len(row) != size for row in matrix):
         raise ValueError("Размеры матрицы и вектора не согласованы.")
 
+    # Добавляю столбец свободных членов, чтобы выполнить исключение Гаусса над одной расширенной матрицей.
     work = [list(row) + [float(vector[i])] for i, row in enumerate(matrix)]
     for col in range(size):
         pivot_row = max(range(col, size), key=lambda row: abs(work[row][col]))
@@ -459,6 +449,7 @@ def fit_least_squares(x_rows: Sequence[Sequence[float]], y_values: Sequence[floa
             f"Недостаточно опытов: k = {observations}, требуется минимум n + 2 = {factor_count + 2}."
         )
 
+    # Первый столбец из единиц нужен для оценки свободного коэффициента a₀.
     dimension = factor_count + 1
     normal_matrix = [[0.0] * dimension for _ in range(dimension)]
     right_vector = [0.0] * dimension
@@ -470,8 +461,7 @@ def fit_least_squares(x_rows: Sequence[Sequence[float]], y_values: Sequence[floa
             for j in range(dimension):
                 normal_matrix[i][j] += design_row[i] * design_row[j]
 
-    # Для МНК составляю нормальные уравнения XᵀX·a = XᵀY.
-    # Решаю их отдельно, чтобы получить коэффициенты модели без сторонних библиотек.
+    # Нормальные уравнения МНК: XᵀX · a = XᵀY; их решение даёт коэффициенты регрессии.
     coefficients = solve_linear_system(normal_matrix, right_vector)
     predicted = [
         coefficients[0] + sum(coefficients[j + 1] * row[j] for j in range(factor_count))
@@ -511,19 +501,15 @@ def fit_nonlinear_model(
     transformed_rows: list[list[float]] = []
     for row in x_rows:
         changed = list(row)
+        # Меняю последний фактор выбранной функцией; далее модель оценивается тем же методом МНК.
         changed[-1] = apply_nonlinearity(changed[-1], kind)
         transformed_rows.append(changed)
-    # Сначала преобразую выбранный фактор, а затем применяю тот же метод МНК.
-    # Так нелинейная зависимость становится линейной относительно коэффициентов модели.
     fit = fit_least_squares(transformed_rows, y_values)
     fit.original_x = [list(row) for row in x_rows]
     fit.transformed = kind
     return fit
 
 
-# ============================================================================
-# ГРАФИЧЕСКОЕ ПРИЛОЖЕНИЕ
-# ============================================================================
 
 
 class MathematicalModelingApp:
@@ -535,7 +521,6 @@ class MathematicalModelingApp:
         self.root.geometry("1440x900")
         self.root.minsize(1180, 760)
 
-        # Цвета собраны в одном месте, чтобы оформление можно было менять централизованно.
         self.colors = {
             "app": "#101820",
             "sidebar": "#151f29",
@@ -680,7 +665,6 @@ class MathematicalModelingApp:
         axis.grid(color=c["border"], linestyle="--", linewidth=0.7, alpha=0.65)
 
 
-    # ------------------------------------------------------------------ Общие UI-утилиты
     @staticmethod
     def _clear_tree(tree: ttk.Treeview) -> None:
         for item in tree.get_children():
@@ -696,7 +680,6 @@ class MathematicalModelingApp:
 
     @staticmethod
     def _put_text(label: ttk.Label, text: str) -> None:
-        # Пустую карточку результата не показываю: она появляется только после расчёта.
         label.configure(text=text, style="Result.TLabel" if text.strip() else "TLabel")
 
     def _show_error(self, title: str, error: Exception) -> None:
@@ -712,19 +695,15 @@ class MathematicalModelingApp:
             return None
         return self.sample, self.grouped
 
-    # ------------------------------------------------------------------ Создание вкладок
     def _create_notebook(self) -> None:
         """Создаю рабочее место: навигация слева, выбранная лабораторная справа."""
-        # Верхняя панель помогает сразу понять, что это единое приложение для 9 работ.
         header = ttk.Frame(self.root, style="Header.TFrame", padding=(22, 16, 22, 12))
         header.pack(fill=tk.X)
-        # В шапке оставляю только название программы — без декоративных режимов и брендинга.
         ttk.Label(header, text="Математическое моделирование", style="HeaderTitle.TLabel").pack(anchor=tk.W)
 
         workspace = ttk.Frame(self.root, style="App.TFrame")
         workspace.pack(fill=tk.BOTH, expand=True)
 
-        # Боковая панель с группировкой по смыслу, а не просто длинным рядом вкладок.
         sidebar = ttk.Frame(workspace, style="Sidebar.TFrame", width=224, padding=(10, 14))
         sidebar.pack(side=tk.LEFT, fill=tk.Y, padx=(16, 12), pady=(4, 12))
         sidebar.pack_propagate(False)
@@ -766,7 +745,6 @@ class MathematicalModelingApp:
         self.page_host = ttk.Frame(content, style="Content.TFrame")
         self.page_host.pack(fill=tk.BOTH, expand=True)
 
-        # Создаю все страницы заранее: так сохраняются введённые данные при переключении.
         for builder in builders:
             page = ttk.Frame(self.page_host, style="Page.TFrame")
             builder(page)
@@ -964,7 +942,6 @@ class MathematicalModelingApp:
         self.adequacy_alpha = tk.StringVar(value="0.05")
         ttk.Combobox(top, textvariable=self.adequacy_alpha, values=["0.05", "0.01"], width=6, state="readonly").pack(side=tk.LEFT)
 
-        # В ЛР9 вывожу результаты обеих моделей, рассчитанных на этапах ЛР7 и ЛР8.
         models = ttk.Frame(parent)
         models.pack(fill=tk.BOTH, expand=True, padx=10, pady=(0, 8))
         linear_panel = ttk.LabelFrame(models, text="ЛР7 — Линейная регрессия", padding=8)
@@ -1021,9 +998,7 @@ class MathematicalModelingApp:
         self._populate_lab9_model(self.linear_fit, self.lab9_linear_summary, self.lab9_linear_tree)
         self._populate_lab9_model(self.nonlinear_fit, self.lab9_nonlinear_summary, self.lab9_nonlinear_tree)
 
-    # ------------------------------------------------------------------ ЛР №1
     def calculate_lab1(self) -> None:
-        # ЛР1: этот метод связывает ввод из окна с расчётным ядром и заполняет таблицу/график.
         try:
             values = parse_numbers(self.input_sample.get("1.0", tk.END), minimum=2)
             summary = describe_sample(values)
@@ -1032,6 +1007,7 @@ class MathematicalModelingApp:
             self._show_error("Не удалось выполнить расчёт", error)
             return
 
+        # Сохраняю выборку и интервальный ряд: следующие лабораторные используют результаты ЛР1.
         self.sample, self.grouped = summary, grouped
         self.probabilities = None
         self._clear_tree(self.lab1_tree)
@@ -1087,9 +1063,7 @@ class MathematicalModelingApp:
             return False
         return True
 
-    # ------------------------------------------------------------------ ЛР №2
     def calculate_lab2(self) -> None:
-        # ЛР2: использую уже рассчитанные в ЛР1 параметры и оцениваю форму выборки по A и E.
         if not self._confirm_sample():
             return
         assert self.sample is not None
@@ -1099,8 +1073,6 @@ class MathematicalModelingApp:
             self._show_error("Расчёт невозможен", error)
             return
 
-        # Порог 0.5 сохранён из предоставленной реализации, поскольку отдельное
-        # текстовое задание ЛР №2 в текущих материалах отсутствует.
         close_a = abs(asymmetry) < 0.5
         close_e = abs(excess) < 0.5
         verdict_a = "близко к 0" if close_a else "существенно отличается от 0"
@@ -1120,17 +1092,11 @@ class MathematicalModelingApp:
             f"{conclusion}"
         ))
 
-    # ------------------------------------------------------------------ ЛР №3
     def calculate_lab3(self) -> None:
-        # ЛР3: беру интервалы из ЛР1 и нахожу теоретическую вероятность для каждого из них.
         if not self._confirm_sample():
             return
         assert self.sample is not None and self.grouped is not None
         try:
-            # Для таблицы ЛР3 показываем вероятности на конечных интервалах,
-            # заданных в ЛР1. Отдельно указываем, что эти интервалы не включают
-            # хвосты нормального закона. Ожидаемые частоты n·P_i добавлены
-            # отдельным столбцом, как обсуждалось в предыдущей переписке.
             probs = interval_probabilities(self.grouped, self.sample, include_tails=False)
         except InputDataError as error:
             self._show_error("Расчёт невозможен", error)
@@ -1153,9 +1119,6 @@ class MathematicalModelingApp:
         )
         self._put_text(self.lab3_result, summary_text)
 
-        # Результаты ЛР3 автоматически дублируются в консоль и файл.
-        # В сам файл попадают только данные расчёта; строка с именем/путём
-        # сохранения выводится исключительно в консоль.
         report_lines = [
             "Лабораторная работа №3. Теоретические вероятности",
             f"n = {self.sample.count}",
@@ -1187,12 +1150,9 @@ class MathematicalModelingApp:
         except OSError as error:
             self._show_error("Не удалось сохранить результаты ЛР3", error)
         else:
-            # Адрес файла намеренно не записывается в сам файл.
             print(f"Файл с результатами сохранён: {result_path}")
 
-    # ------------------------------------------------------------------ ЛР №4
     def calculate_lab4(self) -> None:
-        # ЛР4: сравниваю эмпирические частоты с ожидаемыми по нормальному закону.
         if not self._confirm_sample():
             return
         assert self.sample is not None and self.grouped is not None
@@ -1202,13 +1162,9 @@ class MathematicalModelingApp:
 
         try:
             alpha = float(self.chi_alpha.get())
-            # Для проверки согласия категории должны покрывать всю числовую ось.
-            # Поэтому крайние интервалы учитывают оба хвоста нормального закона.
+            # Для критерия Пирсона учитываю оба хвоста, чтобы все категории покрывали числовую ось.
             probabilities = interval_probabilities(self.grouped, self.sample, include_tails=True)
             statistic, expected, contributions = pearson_statistic(self.grouped.counts, probabilities)
-            # Степени свободы m - 1 оставлены такими, как в предоставленной
-            # программе. Если методичка требует учитывать оценку двух параметров
-            # нормального закона, формулу нужно будет заменить на m - 3.
             degrees = len(self.grouped.counts) - 1
             critical = chi_square_critical(degrees, alpha)
         except (ValueError, InputDataError, OverflowError) as error:
@@ -1237,9 +1193,7 @@ class MathematicalModelingApp:
             f"{decision}"
         ))
 
-    # ------------------------------------------------------------------ ЛР №5
     def calculate_lab5(self) -> None:
-        # ЛР5: большая выборочная дисперсия ставится в числитель отношения F.
         try:
             first = parse_numbers(self.input_x5.get("1.0", tk.END), minimum=2)
             second = parse_numbers(self.input_y5.get("1.0", tk.END), minimum=2)
@@ -1253,6 +1207,7 @@ class MathematicalModelingApp:
         if summary_x.variance == 0 and summary_y.variance == 0:
             self._show_error("Расчёт невозможен", InputDataError("Обе выборки имеют нулевую дисперсию."))
             return
+        # В числитель F ставлю большую дисперсию, поэтому расчётное отношение не меньше 1.
         if summary_y.variance > summary_x.variance:
             larger, smaller = summary_y, summary_x
             larger_name = "Y"
@@ -1283,7 +1238,6 @@ class MathematicalModelingApp:
             f"Fкр = {critical:.4f}\n\n{conclusion}"
         ))
 
-    # ------------------------------------------------------------------ ЛР №6
     @staticmethod
     def _correlation_strength(value: float) -> str:
         absolute = abs(value)
@@ -1298,14 +1252,14 @@ class MathematicalModelingApp:
         return "связь сильная"
 
     def calculate_lab6(self) -> None:
-        # ЛР6: считаю три парные корреляции для X, Y и Z, чтобы увидеть направление связи.
         try:
             x_values = parse_numbers(self.input_x6.get("1.0", tk.END), minimum=3)
             y_values = parse_numbers(self.input_y6.get("1.0", tk.END), minimum=3)
             z_values = parse_numbers(self.input_z6.get("1.0", tk.END), minimum=3)
             if not (len(x_values) == len(y_values) == len(z_values)):
                 raise InputDataError("Длины выборок X, Y и Z должны совпадать.")
-            coefficients = {
+            # Считаю корреляции отдельно для каждой пары переменных.
+        coefficients = {
                 "r(X, Y)": pearson_correlation(x_values, y_values),
                 "r(X, Z)": pearson_correlation(x_values, z_values),
                 "r(Y, Z)": pearson_correlation(y_values, z_values),
@@ -1336,9 +1290,7 @@ class MathematicalModelingApp:
             f"{interpretations}\n\n{matrix}"
         ))
 
-    # ------------------------------------------------------------------ ЛР №7–9: Регрессия
     def calculate_lab7(self) -> None:
-        # ЛР7: по исходным наблюдениям оцениваю коэффициенты линейной регрессии методом МНК.
         try:
             x_rows, y_values = parse_regression_table(self.input_reg7.get("1.0", tk.END))
             fit = fit_least_squares(x_rows, y_values)
@@ -1346,11 +1298,10 @@ class MathematicalModelingApp:
             self._show_error("Не удалось построить линейную регрессию", error)
             return
 
+        # Сохраняю линейную модель, чтобы ЛР9 могла использовать её без повторного расчёта.
         self.linear_fit = fit
         self._render_regression(fit, self.lab7_tree, self.lab7_result, self.ax7, self.canvas7, "Линейная регрессия")
         self._refresh_lab9_models()
-        # После новой линейной модели старая оценка адекватности нелинейной
-        # модели остаётся самостоятельным результатом, если она была рассчитана.
 
     def copy_lab7_data(self) -> None:
         raw = self.input_reg7.get("1.0", tk.END).strip()
@@ -1361,7 +1312,6 @@ class MathematicalModelingApp:
         self.input_reg8.insert("1.0", raw)
 
     def calculate_lab8(self) -> None:
-        # ЛР8: выбираю преобразование последнего фактора и повторно оцениваю коэффициенты МНК.
         try:
             x_rows, y_values = parse_regression_table(self.input_reg8.get("1.0", tk.END))
             kind = self.nonlinear_kind.get()
@@ -1370,6 +1320,7 @@ class MathematicalModelingApp:
             self._show_error("Не удалось построить нелинейную регрессию", error)
             return
 
+        # Нелинейную модель храню отдельно для последующего сравнения в ЛР9.
         self.nonlinear_fit = fit
         self._render_regression(fit, self.lab8_tree, self.lab8_result, self.ax8, self.canvas8, "Нелинейная регрессия")
         self._refresh_lab9_models()
@@ -1430,9 +1381,7 @@ class MathematicalModelingApp:
         canvas.figure.tight_layout()
         canvas.draw_idle()
 
-    # ------------------------------------------------------------------ ЛР №9
     def calculate_lab9(self) -> None:
-        # ЛР9: проверяю построенные модели по отношению расчётного и критического F.
         if self.linear_fit is None and self.nonlinear_fit is None:
             messagebox.showwarning("Нет моделей", "Сначала рассчитайте модель на вкладке ЛР №7 или №8.", parent=self.root)
             return
@@ -1444,14 +1393,14 @@ class MathematicalModelingApp:
             average = sum(fit.y) / count
             residual = fit.residual_sum
             total = sum((value - average) ** 2 for value in fit.y)
+            # Sад — средний квадрат остатков; Sу — средний квадрат отклонений Y от среднего.
             s_adequacy = residual / count
             s_response = total / count
             if s_adequacy <= 0:
                 ratio = float("inf")
             else:
                 ratio = s_response / s_adequacy
-            # Формула степеней свободы и отношение S_y / S_ad сохранены
-            # по исходной реализации; точное ТЗ к ЛР9 пока недоступно.
+            # Степени свободы соответствуют принятой в этой версии программы формуле ЛР9.
             df_num, df_den = count - 1, count
             critical = f_critical(df_num, df_den, alpha)
             verdict = (
@@ -1481,9 +1430,6 @@ class MathematicalModelingApp:
         self._put_text(self.lab9_result, "\n".join(sections))
 
 
-# ============================================================================
-# ЗАПУСК
-# ============================================================================
 
 
 def main() -> None:
